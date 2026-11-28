@@ -8,8 +8,8 @@ the search node of
 (`search-node`), which serves this API on a live demo at
 [zcbe-demo.netlify.app/api/v2/destinations](https://zcbe-demo.netlify.app/api/v2/destinations).
 
-Status: **draft**. Availability, valuation and destinations are implemented; pre-booking, booking
-and cancellation are being added (see [Pending](#pending)).
+Status: **draft**. Destinations, availability, valuation, pre-booking, booking and cancellation are
+implemented in the reference implementation.
 
 ## Changes from v1
 
@@ -105,10 +105,60 @@ Night-by-night breakdown of one option, priced again against current data. Its `
   date), a penalty of `NIGHTS` (value = nights), `PERCENT` (value in basis points), `FLAT` (cents) or
   `FULL`.
 
+## Booking
+
+Booking is served by the write side, not by the search: the search may be slightly stale, selling a
+room may not. In the reference implementation it takes row locks in its database and runs the
+booking as a saga.
+
+**Test bookings in the reference demo.** Its hotels are fictional; nothing is reserved, nothing is
+charged and no email is ever sent. Every response (errors included) carries `"test": true` and a
+`"notice"` saying so, and booking references read `TEST-XXXXXX`. The API has no payment data at all.
+
+### `POST /v2/hotel/prebook`
+
+`{"rateId": "...", "expectedTotalCents": 81900}` (`expectedTotalCents` optional: the total the client
+saw). Prices the option again against current data (prices, restrictions, stop sales, closures) and
+**holds** the rooms for 15 minutes.
+
+```json
+{"test":true,"notice":"Demo only: fictional hotels, test bookings. Nothing is reserved and nothing is charged.",
+ "holdId":"6f0c...","status":"HELD","expiresAt":"2026-11-28T20:50:17Z","holdSeconds":900,
+ "priceChanged":true,"previousTotal":{...},"hotelId":5,"hotelName":"...","planId":1,"planName":"...",
+ "roomId":"DBL","roomName":"Double","boardId":"SA","boardName":"Room only",
+ "checkin":"2027-05-11","checkout":"2027-05-14","rooms":1,"occupancy":"2","onRequest":false,
+ "cancellation":[{"deadlineFrom":"ARRIVAL","days":7,"basis":"PERCENT","value":5000}],"refundable":true,
+ "net":{...},"selling":{...},"tax":{...},"total":{...}}
+```
+
+`priceChanged: true` means the price differs from `expectedTotalCents`; the hold is at the new price.
+Errors: `400` malformed `rateId`, `404` unknown hotel, `409` no longer available or sold out.
+
+### `POST /v2/hotel/release`
+
+`{"holdId": "..."}` gives the hold back before it expires.
+
+### `POST /v2/hotel/book`
+
+`{"holdId": "...", "holder": {"name": "Jane Doe", "email": "jane@example.com"}}` returns `202` with
+`{"test":true,"notice":"...","bookingId":"TEST-7F3K9Q","status":"BOOKING",...}`: the booking proceeds
+asynchronously (confirm the hold, charge, store the confirmation; a failure releases the rooms).
+Errors: `400` invalid holder, `404` unknown hold, `409` not bookable, `410` hold expired.
+
+### `GET /v2/hotel/booking?bookingId=TEST-7F3K9Q` (or `?holdId=`)
+
+The booking, with `status`: `HELD`, `EXPIRED`, `BOOKING`, `PENDING_HOTEL` (on request),
+`CONFIRMED`, `FAILED`, `REJECTED` or `CANCELLED`; plus `failureReason`, `holder`, the stored
+`confirmation`, and after a cancellation `cancellationFee` and `refund`.
+
+### `POST /v2/hotel/cancel`
+
+`{"bookingId": "TEST-7F3K9Q"}` cancels a `CONFIRMED` booking: applies the cancellation tiers (the
+largest applicable penalty, on the price before tourist tax), releases the rooms, and returns the
+booking with `cancellationFee` and `refund`. Idempotent. `409` if the booking is not confirmed.
+
 ## Pending
 
-- Pre-booking (price and inventory held for a few minutes), booking and cancellation: being added
-  in the reference implementation; they will be documented here with test-mode responses.
 - Mixed occupancies in one request (today: `rooms` identical rooms).
 - `rates`: all options of one hotel.
 - An OpenAPI 3 document generated from this draft.
