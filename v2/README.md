@@ -31,8 +31,8 @@ and cancellation are being added (see [Pending](#pending)).
   `cents`; `amount` is rendered from `cents` for convenience and must not be used for arithmetic.
 - **Dates** are `yyyy-mm-dd`. Stays are `[checkin, checkout)`: `checkout` is the departure day.
 - **Occupancy** of one room: adults, then each child's age, separated by `-` (`2`, `2-5-9`).
-- **Errors**: `400` invalid parameters, `404` unknown destination or rate, `409` the rate no longer
-  exists at that price, `429` too many requests from this client, `503` server saturated (retry
+- **Errors**: `400` invalid parameters or malformed `rateId`, `404` unknown hotel, `409` the option is
+  no longer available, `429` too many requests from this client, `503` server saturated (retry
   later; `Retry-After` header). Body: `{"error": "message"}`.
 
 ## Endpoints
@@ -47,7 +47,7 @@ and cancellation are being added (see [Pending](#pending)).
 
 The cheapest option of every available hotel of a destination, as pages sorted by total price,
 cheapest first. Every hotel of the destination is evaluated for every request; only the page is
-returned.
+returned. An unknown destination returns an empty list.
 
 | parameter | example | notes |
 |---|---|---|
